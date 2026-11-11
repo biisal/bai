@@ -45,10 +45,7 @@ const (
 	fileCommand = "@"
 )
 
-type GitInitMsg struct {
-	ShowPrompt bool
-	NeverAsk   bool
-}
+type GitInitMsg struct{}
 
 type Commands struct {
 	List     list.Model
@@ -147,7 +144,7 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 			fn: func(c CommandContext) tea.Cmd {
 				c.Components.SetValue("")
 				*c.ShowList = false
-				return func() tea.Msg { return GitInitMsg{ShowPrompt: true} }
+				return func() tea.Msg { return GitInitMsg{} }
 			},
 		},
 		"/exit": {

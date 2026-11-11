@@ -54,10 +54,10 @@ func run() int {
 	}
 
 	if firstArg == "web" {
-		return runWeb(cfg, *dev, args[1:])
+		return runWeb(cfg, *configFilePath, *dev, args[1:])
 	}
 
-	if err := start(cfg, *dev); err != nil {
+	if err := start(cfg, *configFilePath, *dev); err != nil {
 		fmt.Fprintf(os.Stderr, "Oof: %v\n", err)
 		return 1
 	}

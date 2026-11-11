@@ -10,7 +10,6 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/biisal/bai/internal/git"
 	broker "github.com/biisal/bai/internal/pubsub"
 	"github.com/biisal/bai/internal/tui/styles"
 )
@@ -34,13 +33,12 @@ type Component struct {
 	sel          selection
 	notice       string
 	noticeID     int
-	prompt       *Prompt
-	showPrompt   bool
+	promptQueue  promptQueue
 
 	spinner Spinner
 }
 
-func NewComponent(gitRepo git.GitRepo) *Component {
+func NewComponent() *Component {
 	ta := textarea.New()
 	ta.Placeholder = "Send a message..."
 	ta.SetVirtualCursor(true)
@@ -74,7 +72,6 @@ func NewComponent(gitRepo git.GitRepo) *Component {
 	return &Component{
 		textArea:     ta,
 		chatViewPort: vp,
-		prompt:       newGitPrompt(gitRepo),
 		spinner:      Spinner{model: sp},
 	}
 }
@@ -134,13 +131,13 @@ type FooterProps struct {
 	ModelID  string
 }
 
-func (c Component) Footer(props FooterProps) (footer string, height int) {
+func (c *Component) Footer(props FooterProps) (footer string, height int) {
 	footer = styles.StyleFooter.Render(props.Provider + " - " + props.ModelID)
 	_, height = lipgloss.Size(footer)
 	return
 }
 
-func (c Component) QueueView(w int) string {
+func (c *Component) QueueView(w int) string {
 	if c.spinner.queuedMessages == 0 {
 		return ""
 	}
@@ -152,7 +149,7 @@ func (c Component) QueueView(w int) string {
 	return lipgloss.JoinVertical(lipgloss.Left, top, text)
 }
 
-func (c Component) SpinnerStatus() string {
+func (c *Component) SpinnerStatus() string {
 	if !c.spinner.showSpinner {
 		return ""
 	}

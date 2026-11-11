@@ -181,3 +181,13 @@ func (g *Gateway) DeleteConversation(ctx context.Context, id int64) error {
 	_, err := g.db.DeleteConversation(ctx, id)
 	return err
 }
+
+func (g *Gateway) CountExpiredConversations(ctx context.Context) (int, error) {
+	count, err := g.db.CountExpiredConversations(ctx, int64(g.cfg.CleanupPeriodDays))
+	return int(count), err
+}
+
+func (g *Gateway) DeleteExpiredConversations(ctx context.Context) error {
+	_, err := g.db.DeleteConversationsOlderThanDays(ctx, int64(g.cfg.CleanupPeriodDays))
+	return err
+}

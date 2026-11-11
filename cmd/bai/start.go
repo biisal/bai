@@ -3,34 +3,18 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/biisal/bai/internal/agent"
+	"github.com/biisal/bai/internal/app"
 	"github.com/biisal/bai/internal/config"
-	"github.com/biisal/bai/internal/db"
 	repo "github.com/biisal/bai/internal/db/sqlc"
-	"github.com/biisal/bai/internal/logger"
-	"github.com/biisal/bai/internal/notifier"
 	broker "github.com/biisal/bai/internal/pubsub"
 	tui "github.com/biisal/bai/internal/tui/core"
 	"github.com/biisal/bai/internal/tui/styles"
 )
-
-func startDB(ctx context.Context, path string) (*repo.Queries, error) {
-	conn, err := db.Connect(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to database: %w", err)
-	}
-	if err := db.Migrate(ctx, conn); err != nil {
-		return nil, fmt.Errorf("failed to migrate database: %w", err)
-	}
-	dbService := repo.New(conn)
-	return dbService, nil
-}
 
 func SetTheme(ctx context.Context, dbService *repo.Queries, b broker.Service) {
 	themes, err := config.GetAllThemes()
@@ -54,46 +38,21 @@ func SetTheme(ctx context.Context, dbService *repo.Queries, b broker.Service) {
 	styles.UpdateStylesUsingConfigTheme(theme)
 }
 
-func start(cfg *config.Config, dev bool) error {
-	logLevel := slog.LevelInfo
-	if dev {
-		slog.Info("Starting in dev mode")
-		logLevel = slog.LevelDebug
-	}
+func start(cfg *config.Config, configPath string, dev bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 
-	file, err := logger.SetUpLogger(cfg.LogFilePath, logLevel)
-	if err != nil {
-		return fmt.Errorf("failed to set up logger: %w", err)
-	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			slog.Error(err.Error())
-		}
-	}()
-
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
-
-	dbService, err := startDB(ctx, cfg.DatabasePath)
+	a, err := app.New(ctx, cfg, configPath, dev)
 	if err != nil {
 		return err
 	}
+	defer a.Close()
 
-	n := notifier.New()
-	defer n.Close()
+	SetTheme(ctx, a.DB, a.Broker)
 
-	b := broker.New()
-	gateway, err := agent.NewGateway(ctx, dbService, b, cfg, n)
-	if err != nil {
-		return err
-	}
+	a.Notifier.SessionStarted()
 
-	SetTheme(ctx, dbService, b)
-
-	// Claim the pane in Herdr so it knows bai is active and can restart it.
-	n.SessionStarted()
-
-	p := tea.NewProgram(tui.InitModel(ctx, gateway, dbService, b, cfg.Providers, gateway.Git()))
+	p := tea.NewProgram(tui.InitModel(ctx, a))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Oof: %v\n", err)
 	}

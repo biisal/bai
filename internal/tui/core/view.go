@@ -12,12 +12,13 @@ import (
 func (m Model) View() tea.View {
 	var promptView string
 	var promptSize CompSize
-	if m.components.showPrompt {
-		promptView, promptSize = m.components.prompt.View()
+
+	if front := m.components.promptQueue.Front(); front != nil {
+		promptView, promptSize = front.View()
 	} else {
 		promptView, promptSize = m.components.Input()
 	}
-	provider, modelID := m.gateway.Active()
+	provider, modelID := m.app.Gateway.Active()
 	footer, footerHeight := m.components.Footer(FooterProps{
 		Provider: provider.Name(),
 		ModelID:  modelID,
@@ -68,6 +69,6 @@ func (m Model) View() tea.View {
 	v.ReportFocus = true
 	v.BackgroundColor = styles.StyleColorBackground
 	v.MouseMode = tea.MouseModeCellMotion
-	v.WindowTitle = m.gateway.ActiveConversationTitle()
+	v.WindowTitle = m.app.Gateway.ActiveConversationTitle()
 	return v
 }

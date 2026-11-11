@@ -17,16 +17,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/biisal/bai/internal/agent"
+	"github.com/biisal/bai/internal/app"
 	"github.com/biisal/bai/internal/config"
-	"github.com/biisal/bai/internal/logger"
-	"github.com/biisal/bai/internal/notifier"
-	broker "github.com/biisal/bai/internal/pubsub"
 	webui "github.com/biisal/bai/internal/web"
 	bundle "github.com/biisal/bai/web/app"
 )
 
-func runWeb(cfg *config.Config, dev bool, args []string) int {
+func runWeb(cfg *config.Config, configPath string, dev bool, args []string) int {
 	fs := flag.NewFlagSet("web", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:7777", "listen address (port increments if busy)")
 	devFlag := fs.Bool("dev", false, "allow the Vite dev origin")
@@ -36,40 +33,17 @@ func runWeb(cfg *config.Config, dev bool, args []string) int {
 	}
 	dev = dev || *devFlag
 
-	logLevel := slog.LevelInfo
-	if dev {
-		logLevel = slog.LevelDebug
-	}
-	logFile, err := logger.SetUpLogger(cfg.LogFilePath, logLevel)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to set up logger: %v\n", err)
-		return 1
-	}
-	defer func() {
-		if err := logFile.Close(); err != nil {
-			slog.Error("close log file", "error", err)
-		}
-	}()
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dbService, err := startDB(ctx, cfg.DatabasePath)
+	a, err := app.New(ctx, cfg, configPath, dev)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
+	defer a.Close()
 
-	n := notifier.New()
-	defer n.Close()
-
-	b := broker.New()
-	gateway, err := agent.NewGateway(ctx, dbService, b, cfg, n)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		return 1
-	}
-	gitRepo := gateway.Git()
+	gitRepo := a.Gateway.Git()
 
 	if initialized, err := gitRepo.CheckIfGitInitialized(); err != nil {
 		slog.Warn("could not check shadow git repo", "error", err)
@@ -97,8 +71,8 @@ func runWeb(cfg *config.Config, dev bool, args []string) int {
 	}
 	registry := webui.NewRegistry(ctx)
 	server := webui.NewServer(webui.Options{
-		Gateway:  gateway,
-		Config:   cfg,
+		Gateway:  a.Gateway,
+		Config:   a.Config,
 		Registry: registry,
 		Addr:     listenAddr,
 		Dev:      dev,
@@ -109,7 +83,7 @@ func runWeb(cfg *config.Config, dev bool, args []string) int {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	events := b.Subscribe()
+	events := a.Broker.Subscribe()
 	go func() {
 		for {
 			select {

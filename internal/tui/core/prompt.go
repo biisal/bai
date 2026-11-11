@@ -1,12 +1,16 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/biisal/bai/internal/agent"
+	"github.com/biisal/bai/internal/config"
 	"github.com/biisal/bai/internal/git"
 	broker "github.com/biisal/bai/internal/pubsub"
 	"github.com/biisal/bai/internal/tui/commands"
@@ -42,9 +46,10 @@ type PromptOption struct {
 }
 
 type Prompt struct {
-	Text    string
-	Options []PromptOption
-	Width   int
+	Text        string
+	Description string
+	Options     []PromptOption
+	Width       int
 }
 
 func (p *Prompt) UpdateSize(width int) {
@@ -65,6 +70,19 @@ func (p *Prompt) View() (string, CompSize) {
 	body := lipgloss.JoinVertical(
 		lipgloss.Left,
 		styles.StylePromptText.Render(p.Text+"\n"),
+	)
+
+	if p.Description != "" {
+		body = lipgloss.JoinVertical(
+			lipgloss.Left,
+			body,
+			styles.StylePromptText.Faint(true).Render(p.Description+"\n"),
+		)
+	}
+
+	body = lipgloss.JoinVertical(
+		lipgloss.Left,
+		body,
 		styles.StylePromptText.Render(strings.Join(buttons, separator)),
 	)
 	view := styles.StyleInput.Width(p.Width).Render(body)
@@ -72,35 +90,25 @@ func (p *Prompt) View() (string, CompSize) {
 	return view, CompSize{Width: w, Height: h}
 }
 
-func (p *Prompt) Update(msg tea.KeyPressMsg) tea.Cmd {
+func (p *Prompt) Update(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	for _, o := range p.Options {
 		if o.handler != nil && strings.EqualFold(msg.String(), o.KeyBind) {
-			return o.handler()
+			return o.handler(), true
 		}
 	}
-	return nil
+	return nil, false
 }
 
-func newGitPrompt(repo git.GitRepo) *Prompt {
-	dismiss := func() tea.Msg { return commands.GitInitMsg{} }
+func newGitPrompt(repo git.GitRepo, neverAsk func() tea.Cmd) *Prompt {
 	return &Prompt{
 		Text: "Keep an undo history of every change — invisible to your project's git.",
+		Description: fmt.Sprintf(`Creates a shadow repo in %s and adds it to .gitignore.
+Your project's .git is left untouched. Ask again later with %s.`,
+			repo.Dir(), commands.GitInitCommand),
 		Options: []PromptOption{
 			{Text: "Yes (Recommended)", KeyBind: "y", Variant: VariantSuccess, handler: func() tea.Cmd {
-				cmds := []tea.Cmd{
-					dismiss,
-				}
 				if inited, err := repo.CheckIfGitInitialized(); err == nil && inited {
-					cmds = append(
-						cmds, func() tea.Msg {
-							return broker.Message{
-								Type:       broker.EventSystemNoticeError,
-								Text:       "Already initialized",
-								IsComplete: true,
-							}
-						},
-					)
-					return tea.Sequence(cmds...)
+					return Notify("Already initialized")
 				}
 				if err := repo.Init(); err != nil {
 					slog.Error("git init", "error", err)
@@ -108,20 +116,11 @@ func newGitPrompt(repo git.GitRepo) *Prompt {
 				if err := repo.InsertToGitIgnore(repo.Dir()); err != nil {
 					slog.Error("git insert to gitignore", "error", err)
 				}
-				cmds = append(
-					cmds, func() tea.Msg {
-						return broker.Message{
-							Type:       broker.EventSystemNotice,
-							Text:       "Git repository initialized successfully.",
-							IsComplete: true,
-						}
-					},
-				)
-				return tea.Sequence(cmds...)
+				return Notify("Git repository initialized successfully.")
 			}},
-			{Text: "No", KeyBind: "n", Variant: VariantError, handler: func() tea.Cmd { return dismiss }},
+			{Text: "No", KeyBind: "n", Variant: VariantError, handler: func() tea.Cmd { return nil }},
 			{Text: "Don't ask again", KeyBind: "d", handler: func() tea.Cmd {
-				cmds := []tea.Cmd{
+				return tea.Sequence(
 					func() tea.Msg {
 						return broker.Message{
 							Type: broker.EventSystemNotice,
@@ -132,12 +131,115 @@ func newGitPrompt(repo git.GitRepo) *Prompt {
 							IsComplete: true,
 						}
 					},
-					func() tea.Msg {
-						return commands.GitInitMsg{NeverAsk: true, ShowPrompt: false}
-					},
-				}
-				return tea.Sequence(cmds...)
+					neverAsk(),
+				)
 			}},
 		},
 	}
+}
+
+type newClearConversationPromptInput struct {
+	expiredConversationsCount int
+	dbStore                   *agent.Gateway
+	cfgPath                   string
+	cfg                       *config.Config
+}
+
+func newClearConversationPrompt(ctx context.Context, input newClearConversationPromptInput) *Prompt {
+	return &Prompt{
+		Text: fmt.Sprintf("Do you want to clear the conversation? (expired: %d)",
+			input.expiredConversationsCount),
+		Description: fmt.Sprintf(
+			"Deletes conversations older than %d days.\nChange the limit with cleanup_period_days in %s.",
+			input.cfg.CleanupPeriodDays, input.cfgPath),
+		Options: []PromptOption{
+			{
+				Text:    "Yes",
+				KeyBind: "y",
+				Variant: VariantSuccess,
+				handler: func() tea.Cmd {
+					if err := input.dbStore.
+						DeleteExpiredConversations(ctx); err != nil {
+						return Notify("Failed to delete Conversation")
+					}
+					return nil
+				},
+			},
+			{
+				Text:    "No",
+				KeyBind: "n",
+				Variant: VariantError,
+				handler: func() tea.Cmd { return nil },
+			},
+		},
+	}
+}
+
+type promptQueue struct {
+	mu      sync.Mutex
+	prompts []*Prompt
+	width   int
+}
+
+func (q *promptQueue) SetWidth(width int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.width = width
+	for _, p := range q.prompts {
+		p.UpdateSize(width)
+	}
+}
+
+func (q *promptQueue) Enqueue(prompt *Prompt) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	prompt.UpdateSize(q.width)
+	q.prompts = append(q.prompts, prompt)
+}
+
+func (q *promptQueue) Dequeue() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.prompts) != 0 {
+		q.prompts = q.prompts[1:]
+	}
+}
+
+func (q *promptQueue) Front() *Prompt {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.prompts) == 0 {
+		return nil
+	}
+	return q.prompts[0]
+}
+
+func (q *promptQueue) Empty() bool {
+	return q.Len() == 0
+}
+
+func (q *promptQueue) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.prompts)
+}
+
+func (q *promptQueue) UpdateFront(msg tea.KeyPressMsg) tea.Cmd {
+	q.mu.Lock()
+	if len(q.prompts) == 0 {
+		q.mu.Unlock()
+		return nil
+	}
+	front := q.prompts[0]
+	q.mu.Unlock()
+
+	cmd, handled := front.Update(msg)
+	if handled {
+		q.mu.Lock()
+		if len(q.prompts) > 0 && q.prompts[0] == front {
+			q.prompts = q.prompts[1:]
+		}
+		q.mu.Unlock()
+	}
+	return cmd
 }

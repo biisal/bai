@@ -7,7 +7,7 @@ FRONTEND_CMD := pnpm
 FRONTEND_PATH := ./web/landing
 APP_PATH := ./web/app
 
-.PHONY: default build build-linux run dev watch test release lint lint-fix clean install format format-check db-generate frontend-build frontend-dev build-web
+.PHONY: default build build-linux run dev watch test release lint lint-fix clean install format format-check sqlc frontend-build frontend-dev build-web
 .ONESHELL:
 
 default:
@@ -75,7 +75,7 @@ format-check:
 	gofmt -l .
 	cd ${FRONTEND_PATH} && pnpm format:check
 
-db-generate:
+sqlc:
 	@sqlc generate
 	@gofmt -w -r 'interface{} -> any' ./internal/db
 
