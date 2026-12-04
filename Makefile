@@ -7,7 +7,7 @@ FRONTEND_CMD := pnpm
 FRONTEND_PATH := ./web/landing
 APP_PATH := ./web/app
 
-.PHONY: default build build-linux run dev watch test release lint lint-fix clean install format format-check db-generate frontend-build frontend-dev build-web
+.PHONY: default build build-linux run dev watch test release lint lint-fix clean install format format-check sqlc frontend-build frontend-dev build-web
 .ONESHELL:
 
 default:
@@ -37,8 +37,15 @@ install: build
 run: build-bai
 	./${BINARY_PATH}
 
+run-web: build-bai
+	./${BINARY_PATH} web
+
+
 dev: build-bai
 	./${BINARY_PATH} --dev
+
+dev-web: build-bai
+	./${BINARY_PATH} --dev web
 
 watch:
 	@command -v watchexec >/dev/null 2>&1 || (echo "watchexec is required: install watchexec for hot reloading" && exit 1)
@@ -75,7 +82,7 @@ format-check:
 	gofmt -l .
 	cd ${FRONTEND_PATH} && pnpm format:check
 
-db-generate:
+sqlc:
 	@sqlc generate
 	@gofmt -w -r 'interface{} -> any' ./internal/db
 

@@ -7,7 +7,7 @@ import (
 	"github.com/biisal/bai/internal/tui/styles"
 )
 
-const notificationTTL = 2 * time.Second
+const notificationTTL = 4 * time.Second
 
 // NotifyMsg shows a short-lived notification at the top-right of the screen.
 type NotifyMsg string

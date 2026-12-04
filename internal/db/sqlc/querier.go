@@ -12,9 +12,11 @@ import (
 type Querier interface {
 	AddOrUpdateProvider(ctx context.Context, arg AddOrUpdateProviderParams) error
 	AddOrUpdateSettings(ctx context.Context, theme sql.NullString) error
+	CountExpiredConversations(ctx context.Context, dayslimit int64) (int64, error)
 	CreateConversation(ctx context.Context, arg CreateConversationParams) (Conversation, error)
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (int64, error)
 	DeleteConversation(ctx context.Context, id int64) (int64, error)
+	DeleteConversationsOlderThanDays(ctx context.Context, dayslimit int64) (int64, error)
 	DeleteMessagesByConversation(ctx context.Context, conversationID int64) (int64, error)
 	GetConversation(ctx context.Context, id int64) (Conversation, error)
 	GetConversationsByDirectory(ctx context.Context, directory string) ([]Conversation, error)

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/biisal/bai/utils"
 )
 
 var ErrNoProviders = errors.New("invalid config file: no providers found")
@@ -37,12 +39,13 @@ type ModelConfig struct {
 }
 
 type Config struct {
-	DatabasePath string           `json:"database_path"`
-	LogFilePath  string           `json:"log_file_path"`
-	SkillsPaths  []string         `json:"skills_paths"`
-	Providers    []ProviderConfig `json:"providers"`
-	GitDirName   string           `json:"git_dir_name"`
-	PluginsPath  string           `json:"plugins_path"`
+	DatabasePath      string           `json:"database_path"`
+	LogFilePath       string           `json:"log_file_path"`
+	SkillsPaths       []string         `json:"skills_paths"`
+	Providers         []ProviderConfig `json:"providers"`
+	GitDirName        string           `json:"git_dir_name"`
+	PluginsPath       string           `json:"plugins_path"`
+	CleanupPeriodDays int              `json:"cleanup_period_days"`
 }
 
 func AppConfigDir() string {
@@ -67,6 +70,10 @@ func DefaultLogFilePath() string {
 
 func DefaultGitDirName() string {
 	return ".bai_git"
+}
+
+func DefaultCleanupPeriodDays() int {
+	return 30
 }
 
 func DefaultSkillsPaths() []string {
@@ -100,7 +107,12 @@ func DefaultToolsPath() string {
 
 func DefaultConfig() *Config {
 	return &Config{
-		PluginsPath: DefaultToolsPath(),
+		PluginsPath:       DefaultToolsPath(),
+		CleanupPeriodDays: DefaultCleanupPeriodDays(),
+		DatabasePath:      DefaultDatabasePath(),
+		LogFilePath:       DefaultLogFilePath(),
+		SkillsPaths:       DefaultSkillsPaths(),
+		GitDirName:        DefaultGitDirName(),
 		Providers: []ProviderConfig{
 			{
 				Format:  FormatOpenAI,
@@ -120,18 +132,17 @@ func DefaultConfig() *Config {
 }
 
 func Load(path string) (*Config, error) {
-	finalPath := DefaultConfigPath()
-	if path != "" {
-		finalPath = path
+	if path == "" {
+		path = DefaultConfigPath()
 	}
 
-	if _, err := os.Stat(finalPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("config file does not exists: %s", finalPath)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil, fmt.Errorf("config file does not exists: %s", path)
 	}
 
 	var config Config
 
-	file, err := os.Open(finalPath)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -178,16 +189,11 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("invalid config:\n%s", strings.Join(errs, "\n"))
 	}
 
-	originalOrFallback := func(str, fallback string) string {
-		if str == "" {
-			return fallback
-		}
-		return str
-	}
-	config.DatabasePath = originalOrFallback(config.DatabasePath, DefaultDatabasePath())
-	config.LogFilePath = originalOrFallback(config.LogFilePath, DefaultLogFilePath())
-	config.GitDirName = originalOrFallback(config.GitDirName, DefaultGitDirName())
-	config.PluginsPath = originalOrFallback(config.PluginsPath, DefaultToolsPath())
+	config.DatabasePath = utils.OriginalOrFallback(config.DatabasePath, DefaultDatabasePath())
+	config.LogFilePath = utils.OriginalOrFallback(config.LogFilePath, DefaultLogFilePath())
+	config.GitDirName = utils.OriginalOrFallback(config.GitDirName, DefaultGitDirName())
+	config.PluginsPath = utils.OriginalOrFallback(config.PluginsPath, DefaultToolsPath())
+	config.CleanupPeriodDays = utils.OriginalOrFallback(config.CleanupPeriodDays, DefaultCleanupPeriodDays())
 
 	return &config, nil
 }

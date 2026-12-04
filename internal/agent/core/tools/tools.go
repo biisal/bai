@@ -19,6 +19,7 @@ const (
 	WriteFileName = "write_file"
 	EditFileName  = "edit_file"
 	BashName      = "bash"
+	AskUserName   = "ask_user"
 )
 
 type readFileInput struct {
@@ -49,6 +50,11 @@ type bashInput struct {
 	Command string `json:"command"`
 	Purpose string `json:"purpose"`
 	Timeout *int   `json:"timeout,omitempty"`
+}
+
+type AskInput struct {
+	Question string   `json:"question"`
+	Choices  []string `json:"choices"`
 }
 
 type toolSet struct {
@@ -130,7 +136,9 @@ func (t *toolSet) editFile(ctx context.Context, input editFileInput, _ fantasy.T
 	return fantasy.NewTextResponse(fmt.Sprintf("Successfully replaced %d block(s) in %s", len(edits), input.Path)), nil
 }
 
-func (t *toolSet) bash(ctx context.Context, input bashInput, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
+func (t *toolSet) bash(ctx context.Context, input bashInput, _ fantasy.ToolCall) (
+	fantasy.ToolResponse, error,
+) {
 	t.broker.Publish(ctx, broker.Message{
 		Type:       broker.EventToolBash,
 		Text:       input.Command,
@@ -141,6 +149,17 @@ func (t *toolSet) bash(ctx context.Context, input bashInput, _ fantasy.ToolCall)
 		return fantasy.NewTextErrorResponse(err.Error()), nil
 	}
 	return fantasy.NewTextResponse(out), nil
+}
+
+func (t *toolSet) askUser(ctx context.Context, input AskInput, _ fantasy.ToolCall) (
+	fantasy.ToolResponse, error,
+) {
+	t.broker.Publish(ctx, broker.Message{
+		Type:       broker.EventAgentAsk,
+		Data:       input,
+		IsComplete: true,
+	})
+	return fantasy.NewTextResponse("Asked now wait for user response"), nil
 }
 
 func PurposeFromToolCall(name, input string) string {
@@ -191,6 +210,7 @@ func NewTools(b broker.Service, customToolsFilePath string) []fantasy.AgentTool 
 			"Execute a bash command in the current working directory. Returns combined stdout and stderr, and the exit code when non-zero. Output is truncated to the last 2000 lines or 256KB. Optionally provide a timeout in seconds, after which the command is killed.",
 			ts.bash,
 		),
+		fantasy.NewAgentTool(AskUserName, "ask user anything with MCQ", ts.askUser),
 	}
 	customTools, err := parseTooolsByPath(customToolsFilePath)
 	if err != nil {

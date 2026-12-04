@@ -11,3 +11,15 @@ UPDATE conversations SET title = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?
 
 -- name: DeleteConversation :execrows
 DELETE FROM conversations WHERE id = ?1;
+
+-- name: DeleteConversationsOlderThanDays :execrows
+DELETE FROM conversations WHERE 
+	JULIANDAY(CURRENT_TIMESTAMP) - JULIANDAY(created_at) > CAST(sqlc.arg(daysLimit) as INT);
+
+-- name: CountExpiredConversations :one
+SELECT
+	COUNT(*)
+FROM
+	conversations
+WHERE
+	(JULIANDAY (CURRENT_TIMESTAMP) - JULIANDAY (created_at)) > CAST(sqlc.arg(daysLimit) as INT);

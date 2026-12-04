@@ -80,7 +80,7 @@ make watch            hot reload on go file changes (needs watchexec)
 make test             run the test suite
 make lint             golangci-lint run
 make format           gofmt -w .
-make db-generate      sqlc generate for the query layer
+make sqlc      sqlc generate for the query layer
 make frontend-build   build the landing page
 make frontend-dev     run the landing page dev server
 make clean            remove build artifacts

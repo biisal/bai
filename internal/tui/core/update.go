@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/biisal/bai/internal/agent/core/tools"
 	"github.com/biisal/bai/internal/config"
 	repo "github.com/biisal/bai/internal/db/sqlc"
 	"github.com/biisal/bai/internal/files"
@@ -17,8 +18,10 @@ import (
 
 func (m Model) streamChat(ctx context.Context, text string) tea.Cmd {
 	return func() tea.Msg {
-		if err := m.gateway.StreamChat(ctx, text); err != nil {
-			m.broker.Publish(m.ctx, broker.Message{Type: broker.EventAgentError, Text: err.Error(), IsComplete: true})
+		if err := m.app.Gateway.StreamChat(ctx, text); err != nil {
+			m.app.Broker.Publish(m.ctx, broker.Message{
+				Type: broker.EventAgentError, Text: err.Error(), IsComplete: true,
+			})
 			return nil
 		}
 		return nil
@@ -27,7 +30,7 @@ func (m Model) streamChat(ctx context.Context, text string) tea.Cmd {
 
 func (m Model) disableAutoGitInit() tea.Cmd {
 	return func() tea.Msg {
-		if err := m.settings.UpsertDirectorySettings(m.ctx, repo.UpsertDirectorySettingsParams{
+		if err := m.app.DB.UpsertDirectorySettings(m.ctx, repo.UpsertDirectorySettingsParams{
 			Directory:   files.CurrentDir(),
 			AutoGitInit: false,
 		}); err != nil {
@@ -44,11 +47,11 @@ func (m *Model) MatchCommand() tea.Cmd {
 
 	switch item := m.commands.List.SelectedItem().(type) {
 	case commands.ConversationItem:
-		messages, err := m.gateway.GetMessagesByConversationID(m.ctx, item.Conversation.ID)
+		messages, err := m.app.Gateway.GetMessagesByConversationID(m.ctx, item.Conversation.ID)
 		if err != nil {
 			slog.Error("match_conversation_get_messages", "err", err)
 			return func() tea.Msg {
-				m.broker.Publish(m.ctx, broker.Message{
+				m.app.Broker.Publish(m.ctx, broker.Message{
 					Type:       broker.EventSystemNoticeError,
 					Text:       fmt.Sprintf("Failed to get messages: %v\n", err),
 					IsComplete: true,
@@ -56,9 +59,9 @@ func (m *Model) MatchCommand() tea.Cmd {
 				return nil
 			}
 		}
-		if err := m.gateway.SetActiveConversation(m.ctx, item.Conversation.ID, nil); err != nil {
+		if err := m.app.Gateway.SetActiveConversation(m.ctx, item.Conversation.ID, nil); err != nil {
 			slog.Error("match_conversation_set_active", "err", err)
-			m.broker.Publish(m.ctx, broker.Message{
+			m.app.Broker.Publish(m.ctx, broker.Message{
 				Type:       broker.EventSystemNoticeError,
 				Text:       fmt.Sprintf("Failed to set active conversation: %v\n", err),
 				IsComplete: true,
@@ -81,21 +84,21 @@ func (m *Model) MatchCommand() tea.Cmd {
 		}
 
 		return m.commands.ExecuteCommand(item.Name, commands.CommandContext{
-			Gateway:    m.gateway,
-			Broker:     m.broker,
+			Gateway:    m.app.Gateway,
+			Broker:     m.app.Broker,
 			Content:    m.content,
 			Components: m.components,
 			ShowList:   &m.commands.ShowList,
 		})
 
 	case commands.ModelItem:
-		if err := m.gateway.AddOrUpdateProvider(m.ctx, item.ProviderName, item.ModelID); err != nil {
+		if err := m.app.Gateway.AddOrUpdateProvider(m.ctx, item.ProviderName, item.ModelID); err != nil {
 			return nil
 		}
 		m.commands.ShowList = false
 		m.components.textArea.SetValue("")
 		return func() tea.Msg {
-			m.broker.Publish(m.ctx, broker.Message{
+			m.app.Broker.Publish(m.ctx, broker.Message{
 				Type:       broker.EventSystemNotice,
 				Text:       fmt.Sprintf("Model changed to: %s/%s\n", item.ProviderName, item.ModelID),
 				IsComplete: true,
@@ -105,7 +108,7 @@ func (m *Model) MatchCommand() tea.Cmd {
 	case commands.ThemeItem:
 		theme, err := config.NewTheme(item.FilePath)
 		if err != nil {
-			m.broker.Publish(m.ctx, broker.Message{
+			m.app.Broker.Publish(m.ctx, broker.Message{
 				Type: broker.EventSystemNoticeError,
 				Text: fmt.Sprintf("failed to get theme from file %s\nError: %s", item.Name, err.Error()),
 			})
@@ -113,8 +116,8 @@ func (m *Model) MatchCommand() tea.Cmd {
 		}
 		styles.UpdateStylesUsingConfigTheme(theme)
 		m.content.ReRender()
-		if err := m.gateway.SetThemeToDB(m.ctx, item.Name); err != nil {
-			m.broker.Publish(m.ctx, broker.Message{
+		if err := m.app.Gateway.SetThemeToDB(m.ctx, item.Name); err != nil {
+			m.app.Broker.Publish(m.ctx, broker.Message{
 				Type: broker.EventSystemNoticeError,
 				Text: fmt.Sprintf("failed to set theme to db: %s", err.Error()),
 			})
@@ -135,7 +138,7 @@ func (m *Model) SetSize(w, h int) {
 	m.Height = h
 
 	m.components.textArea.SetWidth(w)
-	m.components.prompt.UpdateSize(w)
+	m.components.promptQueue.SetWidth(w)
 
 	// using viewport
 	m.content.SetSize(w, h)
@@ -157,14 +160,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.components.handleSpinnerTick(msg)
 
 	case broker.Message:
-		m.content.AddSegment(msg.Type, msg.Text, msg.IsComplete)
-		m.components.SetChatContent(m.content.Render())
+		switch msg.Type {
+		case broker.EventAgentAsk:
+			input := msg.Data.(tools.AskInput)
+			m.components.promptQueue.Enqueue(newAskUserPrompt(input, &m))
+		default:
+			m.content.AddSegment(msg.Type, msg.Text, msg.IsComplete)
+			m.components.SetChatContent(m.content.Render())
 
-		m.components.ScrollChatToBottomFor(msg)
+			m.components.ScrollChatToBottomFor(msg)
 
-		if msg.Type == broker.EventStreamDone {
-			return m, tea.Batch(waitForMsg(m.messages),
-				m.releaseNextQueuedMessage())
+			if msg.Type == broker.EventStreamDone {
+				return m, tea.Batch(waitForMsg(m.messages),
+					m.releaseNextQueuedMessage())
+			}
+
 		}
 		return m, waitForMsg(m.messages)
 	case tea.WindowSizeMsg:
@@ -173,10 +183,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.components.SetChatContent(m.content.Render())
 
 	case commands.GitInitMsg:
-		m.components.showPrompt = msg.ShowPrompt
-		if msg.NeverAsk {
-			return m, m.disableAutoGitInit()
-		}
+		m.components.promptQueue.Enqueue(newGitPrompt(m.app.Gateway.Git(), m.disableAutoGitInit))
 		return m, nil
 
 	case NotifyMsg:
@@ -189,6 +196,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.components.handleMouse(msg.(tea.MouseMsg))
 
 	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		if !m.components.promptQueue.Empty() {
+			return m, m.components.promptQueue.UpdateFront(msg)
+		}
 		switch msg.String() {
 		case "esc":
 			if m.commands.ShowList {
@@ -200,8 +213,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.chatCtx.cancel()
 				return m, nil
 			}
-		case "ctrl+c":
-			return m, tea.Quit
 		case "enter":
 			text := m.components.textArea.Value()
 			if text == "" {
@@ -211,11 +222,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.components.textArea.SetValue("")
 				return m, m.submitMessage(text)
 			}
+
 			return m, m.MatchCommand()
-		default:
-			if m.components.showPrompt {
-				return m, m.components.prompt.Update(msg)
-			}
 		}
 
 	}

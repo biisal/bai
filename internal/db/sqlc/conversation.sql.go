@@ -9,6 +9,22 @@ import (
 	"context"
 )
 
+const countExpiredConversations = `-- name: CountExpiredConversations :one
+SELECT
+	COUNT(*)
+FROM
+	conversations
+WHERE
+	(JULIANDAY (CURRENT_TIMESTAMP) - JULIANDAY (created_at)) > CAST(?1 as INT)
+`
+
+func (q *Queries) CountExpiredConversations(ctx context.Context, dayslimit int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countExpiredConversations, dayslimit)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createConversation = `-- name: CreateConversation :one
 INSERT INTO conversations (title , directory) VALUES (?1 , ?2) RETURNING id, title, directory, created_at, updated_at
 `
@@ -37,6 +53,19 @@ DELETE FROM conversations WHERE id = ?1
 
 func (q *Queries) DeleteConversation(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteConversation, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteConversationsOlderThanDays = `-- name: DeleteConversationsOlderThanDays :execrows
+DELETE FROM conversations WHERE 
+	JULIANDAY(CURRENT_TIMESTAMP) - JULIANDAY(created_at) > CAST(?1 as INT)
+`
+
+func (q *Queries) DeleteConversationsOlderThanDays(ctx context.Context, dayslimit int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteConversationsOlderThanDays, dayslimit)
 	if err != nil {
 		return 0, err
 	}

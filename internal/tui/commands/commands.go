@@ -45,10 +45,7 @@ const (
 	fileCommand = "@"
 )
 
-type GitInitMsg struct {
-	ShowPrompt bool
-	NeverAsk   bool
-}
+type GitInitMsg struct{}
 
 type Commands struct {
 	List     list.Model
@@ -147,10 +144,10 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 			fn: func(c CommandContext) tea.Cmd {
 				c.Components.SetValue("")
 				*c.ShowList = false
-				return func() tea.Msg { return GitInitMsg{ShowPrompt: true} }
+				return func() tea.Msg { return GitInitMsg{} }
 			},
 		},
-		"/exit": {
+		"/exit (quit)": {
 			desc:              "exit the application",
 			showResultOnSpace: true,
 			fn: func(c CommandContext) tea.Cmd {
@@ -174,8 +171,6 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 		},
 	}
 
-	listStyles := newStyles(0)
-
 	rootItems := make([]list.Item, 0)
 	for name, entry := range commands {
 		if name == rootCommand || name == fileCommand {
@@ -184,7 +179,7 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 		rootItems = append(rootItems, CommandItem{Name: name, Desc: entry.desc})
 	}
 
-	l := list.New(rootItems, itemDelegate{styles: &listStyles}, 5, 10)
+	l := NewList(rootItems, 5, 10)
 	l.SetShowStatusBar(false)
 	l.SetShowTitle(false)
 	l.SetShowHelp(false)
