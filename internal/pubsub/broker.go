@@ -9,6 +9,7 @@ type Message struct {
 	Type       EventType
 	Text       string
 	IsComplete bool
+	Data       any
 }
 
 type Broker struct {

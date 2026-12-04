@@ -147,7 +147,7 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 				return func() tea.Msg { return GitInitMsg{} }
 			},
 		},
-		"/exit": {
+		"/exit (quit)": {
 			desc:              "exit the application",
 			showResultOnSpace: true,
 			fn: func(c CommandContext) tea.Cmd {
@@ -171,8 +171,6 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 		},
 	}
 
-	listStyles := newStyles(0)
-
 	rootItems := make([]list.Item, 0)
 	for name, entry := range commands {
 		if name == rootCommand || name == fileCommand {
@@ -181,7 +179,7 @@ func NewCommands(ctx context.Context, providers []config.ProviderConfig,
 		rootItems = append(rootItems, CommandItem{Name: name, Desc: entry.desc})
 	}
 
-	l := list.New(rootItems, itemDelegate{styles: &listStyles}, 5, 10)
+	l := NewList(rootItems, 5, 10)
 	l.SetShowStatusBar(false)
 	l.SetShowTitle(false)
 	l.SetShowHelp(false)

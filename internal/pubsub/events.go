@@ -7,6 +7,7 @@ const (
 	EventCustomTool
 	EventAgentThinking
 	EventAgentResponse
+	EventAgentAsk
 	EventAgentError
 	EventSystemNotice
 	EventSystemNoticeError

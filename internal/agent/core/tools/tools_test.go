@@ -53,6 +53,7 @@ func TestNewTools_BuiltinsAndCustom(t *testing.T) {
 		tools.WriteFileName,
 		tools.EditFileName,
 		tools.BashName,
+		tools.AskUserName,
 		"echo",
 	}
 	names := toolNames(got)
@@ -78,6 +79,7 @@ func TestNewTools_BadManifestKeepsBuiltins(t *testing.T) {
 		tools.WriteFileName,
 		tools.EditFileName,
 		tools.BashName,
+		tools.AskUserName,
 	}
 	for _, path := range []string{badJSON, filepath.Join(t.TempDir(), "missing.json"), ""} {
 		got := tools.NewTools(broker.New(), path)

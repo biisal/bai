@@ -37,8 +37,15 @@ install: build
 run: build-bai
 	./${BINARY_PATH}
 
+run-web: build-bai
+	./${BINARY_PATH} web
+
+
 dev: build-bai
 	./${BINARY_PATH} --dev
+
+dev-web: build-bai
+	./${BINARY_PATH} --dev web
 
 watch:
 	@command -v watchexec >/dev/null 2>&1 || (echo "watchexec is required: install watchexec for hot reloading" && exit 1)

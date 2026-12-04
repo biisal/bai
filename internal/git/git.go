@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -83,40 +84,55 @@ func normalizePath(path string) (s string) {
 }
 
 func (c *Git) InsertToGitIgnore(paths ...string) error {
-	const gitignore = ".gitignore"
-	content, err := os.ReadFile(gitignore)
-	if err != nil {
-		if !os.IsNotExist(err) {
+	files := []string{
+		".gitignore",
+		"./.git/info/exclude",
+	}
+	var errs error
+	for _, file := range files {
+		absPath, err := filepath.Abs(file)
+		if err != nil {
 			return err
 		}
-		content = nil
-	}
-	exitsting := make(map[string]bool)
-	for line := range strings.SplitSeq(string(content), "\n") {
-		line = normalizePath(line)
-		exitsting[line] = true
-	}
-	toAdd := make([]string, 0, len(paths))
-	for _, path := range paths {
-		path = normalizePath(path)
-		if !exitsting[path] {
-			toAdd = append(toAdd, path)
+		content, err := os.ReadFile(absPath)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				errs = errors.Join(errs, err)
+			}
+			content = nil
+		}
+		exitsting := make(map[string]bool)
+		for line := range strings.SplitSeq(string(content), "\n") {
+			line = normalizePath(line)
+			exitsting[line] = true
+		}
+		toAdd := make([]string, 0, len(paths))
+		for _, path := range paths {
+			path = normalizePath(path)
+			if !exitsting[path] {
+				toAdd = append(toAdd, path)
+			}
+		}
+
+		var b bytes.Buffer
+		b.Write(content)
+		if len(content) > 0 && !bytes.HasSuffix(content, []byte("\n")) {
+			b.WriteString("\n")
+		}
+		for _, path := range toAdd {
+			b.WriteString(path)
+			b.WriteString("\n")
+		}
+		if b.Len() > 0 {
+			err := os.WriteFile(absPath, b.Bytes(), 0o644)
+			if err != nil {
+				if !os.IsNotExist(err) {
+					errs = errors.Join(errs, err)
+				}
+			}
 		}
 	}
-
-	var b bytes.Buffer
-	b.Write(content)
-	if len(content) > 0 && !bytes.HasSuffix(content, []byte("\n")) {
-		b.WriteString("\n")
-	}
-	for _, path := range toAdd {
-		b.WriteString(path)
-		b.WriteString("\n")
-	}
-	if b.Len() > 0 {
-		return os.WriteFile(gitignore, b.Bytes(), 0o644)
-	}
-	return nil
+	return errs
 }
 
 func (c *Git) CheckIfDirty() (bool, string, error) {

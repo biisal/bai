@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	broker "github.com/biisal/bai/internal/pubsub"
+	"github.com/biisal/bai/internal/tui/prompt"
 	"github.com/biisal/bai/internal/tui/styles"
 )
 
@@ -33,7 +34,7 @@ type Component struct {
 	sel          selection
 	notice       string
 	noticeID     int
-	promptQueue  promptQueue
+	promptQueue  prompt.Queue
 
 	spinner Spinner
 }

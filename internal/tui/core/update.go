@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/biisal/bai/internal/agent/core/tools"
 	"github.com/biisal/bai/internal/config"
 	repo "github.com/biisal/bai/internal/db/sqlc"
 	"github.com/biisal/bai/internal/files"
@@ -159,14 +160,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.components.handleSpinnerTick(msg)
 
 	case broker.Message:
-		m.content.AddSegment(msg.Type, msg.Text, msg.IsComplete)
-		m.components.SetChatContent(m.content.Render())
+		switch msg.Type {
+		case broker.EventAgentAsk:
+			input := msg.Data.(tools.AskInput)
+			m.components.promptQueue.Enqueue(newAskUserPrompt(input, &m))
+		default:
+			m.content.AddSegment(msg.Type, msg.Text, msg.IsComplete)
+			m.components.SetChatContent(m.content.Render())
 
-		m.components.ScrollChatToBottomFor(msg)
+			m.components.ScrollChatToBottomFor(msg)
 
-		if msg.Type == broker.EventStreamDone {
-			return m, tea.Batch(waitForMsg(m.messages),
-				m.releaseNextQueuedMessage())
+			if msg.Type == broker.EventStreamDone {
+				return m, tea.Batch(waitForMsg(m.messages),
+					m.releaseNextQueuedMessage())
+			}
+
 		}
 		return m, waitForMsg(m.messages)
 	case tea.WindowSizeMsg:
@@ -188,6 +196,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.components.handleMouse(msg.(tea.MouseMsg))
 
 	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		if !m.components.promptQueue.Empty() {
+			return m, m.components.promptQueue.UpdateFront(msg)
+		}
 		switch msg.String() {
 		case "esc":
 			if m.commands.ShowList {
@@ -199,8 +213,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.chatCtx.cancel()
 				return m, nil
 			}
-		case "ctrl+c":
-			return m, tea.Quit
 		case "enter":
 			text := m.components.textArea.Value()
 			if text == "" {
@@ -210,11 +222,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.components.textArea.SetValue("")
 				return m, m.submitMessage(text)
 			}
+
 			return m, m.MatchCommand()
-		default:
-			if !m.components.promptQueue.Empty() {
-				return m, m.components.promptQueue.UpdateFront(msg)
-			}
 		}
 
 	}

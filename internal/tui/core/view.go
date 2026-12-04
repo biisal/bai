@@ -14,7 +14,9 @@ func (m Model) View() tea.View {
 	var promptSize CompSize
 
 	if front := m.components.promptQueue.Front(); front != nil {
-		promptView, promptSize = front.View()
+		promptView = front.View()
+		w, h := lipgloss.Size(promptView)
+		promptSize = CompSize{Width: w, Height: h}
 	} else {
 		promptView, promptSize = m.components.Input()
 	}
